@@ -2,6 +2,8 @@
 
 An interactive industrial spare-part discovery, mutual-aid and inventory intelligence prototype for the Missing Spare Part hackathon problem. The demo uses fictional manufacturers in Hingna MIDC.
 
+**[Open the live hackathon demo](https://sparesort.onrender.com/)**
+
 ## Run locally
 
 ```sh
@@ -12,6 +14,10 @@ npm run dev
 Open `http://localhost:3000`. Copy `.env.example` to `.env.local` and provide the Supabase project URL and publishable key for cloud persistence. The app can also run with browser-local demo data. The SQL migration in `supabase/migrations` provisions the demo session storage for a fresh Supabase project.
 
 `npm run typecheck` checks TypeScript and `npm run build` creates the production build. `npm start` serves that build.
+
+## Deployment
+
+The public demo is hosted as a Render static site, using the Next.js static export and the Supabase backend. The Render build command is `npm ci && SPARESORT_STATIC_EXPORT=1 npm run build`, with `out` as its publish directory. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the hosting environment. For a deployment under a URL subdirectory, set `NEXT_PUBLIC_BASE_PATH` at build time.
 
 ## Walkthrough
 
