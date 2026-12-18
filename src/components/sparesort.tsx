@@ -534,8 +534,12 @@ function Dashboard({
   const requester = state.role === "requester";
   const status = incident.status === "stopped";
   const nearby = rankedOffers(state, incident.partId, incident.qtyNeeded);
-  const peer = nearby.find((listing) => listing.price === null && fresh(listing));
-  const peerOrg = state.orgs.find((organization) => organization.id === peer?.orgId);
+  const peer = nearby.find(
+    (listing) => listing.price === null && fresh(listing),
+  );
+  const peerOrg = state.orgs.find(
+    (organization) => organization.id === peer?.orgId,
+  );
   return (
     <>
       <PageHeading
@@ -634,9 +638,7 @@ function Dashboard({
                   : openSearch()
               }
             >
-              {incident.requestId
-                ? "Track request"
-                : "Find spare nearby"}
+              {incident.requestId ? "Track request" : "Find spare nearby"}
               <ArrowRight size={18} />
             </Button>
             <span className="hero-note">
@@ -660,7 +662,11 @@ function Dashboard({
                   <span className="mini-dot" /> NEAREST VERIFIED PEER
                 </div>
                 <strong>{peerOrg?.name ?? "No verified peer available"}</strong>
-                <small>{peerOrg ? `${peerOrg.distanceKm} km away · approx. ${eta(peerOrg)} min` : "Compare dealer and repair-shop alternatives"}</small>
+                <small>
+                  {peerOrg
+                    ? `${peerOrg.distanceKm} km away · approx. ${eta(peerOrg)} min`
+                    : "Compare dealer and repair-shop alternatives"}
+                </small>
               </div>
             </div>
           </div>
@@ -896,8 +902,15 @@ function Emergency({
               (p) => p.id === listing.partId,
             );
             const verified = fresh(listing);
-            const benchmark = currentPart ? (listing.condition === "new" ? currentPart.benchmark.dealerAvg : currentPart.benchmark.usedAvg) : null;
-            const highQuote = listing.price !== null && benchmark !== null && listing.price > benchmark * 1.25;
+            const benchmark = currentPart
+              ? listing.condition === "new"
+                ? currentPart.benchmark.dealerAvg
+                : currentPart.benchmark.usedAvg
+              : null;
+            const highQuote =
+              listing.price !== null &&
+              benchmark !== null &&
+              listing.price > benchmark * 1.25;
             return (
               <Panel
                 key={listing.id}
@@ -967,7 +980,9 @@ function Emergency({
                     {listing.safetyStock > 0 && (
                       <Pill>Safety stock {listing.safetyStock}</Pill>
                     )}
-                    {highQuote && <Pill tone="amber">Above sample benchmark</Pill>}
+                    {highQuote && (
+                      <Pill tone="amber">Above sample benchmark</Pill>
+                    )}
                   </div>
                   <Button
                     variant={i === 0 ? "primary" : "secondary"}
@@ -2150,7 +2165,9 @@ function Network({
   const shelfListings = state.listings.filter((l) => l.shelfCode === shelf);
   const [origin, setOrigin] = useState("");
   useEffect(() => {
-    setOrigin(`${window.location.origin}${window.location.pathname.replace(/\/$/, "")}`);
+    setOrigin(
+      `${window.location.origin}${window.location.pathname.replace(/\/$/, "")}`,
+    );
   }, []);
   useEffect(() => {
     setAfterHours(current.afterHours);
@@ -2786,6 +2803,7 @@ function Inbox({
                   rows={2}
                 />
                 <Attachments
+                  key={thread.id}
                   photo={photo}
                   onPhoto={setPhoto}
                   audio={audio}

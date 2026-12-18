@@ -64,8 +64,11 @@ export interface Listing {
 
 export interface Transcript {
   text: string;
-  source: "browser" | "manual" | "sample";
-  translation?: { text: string; source: "sample" | "manual" | "browser" };
+  source: "browser" | "gemini" | "manual" | "sample";
+  translation?: {
+    text: string;
+    source: "sample" | "manual" | "browser" | "gemini";
+  };
 }
 
 export interface TimelineEvent {

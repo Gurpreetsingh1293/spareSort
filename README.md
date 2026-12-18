@@ -33,7 +33,7 @@ The role switcher is part of one fictional demo session. The Supabase backend st
 ## Integration status
 
 - Working in the demo: ranked part search, request lifecycle, stock reservations, gate-pass draft, messaging, in-app notifications, credit and trust scoring, failure-history risk estimates, CSV import, cart replenishment, QR shelf listing, photo attachments and cloud state persistence.
-- Speech recording, live speech transcription and translation depend on browser support and permissions. The voice interface includes editable text and clearly labeled Marathi/Hindi/English sample transcripts. No external AI model key is required.
+- Short voice recordings and uploads are transcribed and translated through the `sparesort-voice` Supabase Edge Function using Gemini. Set `GEMINI_API_KEY` in the Edge Function's secret environment. The browser requires microphone permission only for recording, and no on-device model download is needed. Editable text and labeled Marathi/Hindi/English sample transcripts remain available if Gemini is unavailable.
 - OEM dispatch, delivery time, commercial payments, financial loss rates and parts data are illustrative. Gate passes are drafts. The demo does not process taxes or send external purchase orders. The replacement countdown begins at confirmed part receipt, with the actual delivery time subject to provider availability.
 - The demo is intentionally isolated and suitable for judging. A production rollout needs real organization authentication, per-organization transactional records and RLS, verified part specifications, partner integrations and compliance review.
 

@@ -1,0 +1,4 @@
+project_id = "vaymrrfbjdrxtgvrfsnf"
+
+[functions.sparesort-voice]
+verify_jwt = false

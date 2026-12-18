@@ -21,6 +21,11 @@ import {
 } from "lucide-react";
 import type { AppState, Org, Part, Transcript } from "@/lib/sparesort/types";
 import { duration, freeStock, money, prediction } from "@/lib/sparesort/demo";
+import {
+  MAX_AUDIO_DATA_URL,
+  processVoiceNote,
+  type VoiceLanguage,
+} from "@/lib/voice";
 
 export function Panel({
   children,
@@ -374,32 +379,6 @@ export async function readPhoto(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.7);
 }
 
-type Recognition = {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult:
-    | ((event: {
-        results: ArrayLike<ArrayLike<{ transcript: string }>>;
-      }) => void)
-    | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-};
-
-type BrowserLanguageTools = Window & {
-  SpeechRecognition?: new () => Recognition;
-  webkitSpeechRecognition?: new () => Recognition;
-  Translator?: {
-    create(options: {
-      sourceLanguage: string;
-      targetLanguage: string;
-    }): Promise<{ translate(text: string): Promise<string>; destroy(): void }>;
-  };
-};
-
 export function Attachments({
   photo,
   onPhoto,
@@ -416,123 +395,118 @@ export function Attachments({
   onAudio?: (value?: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const audioInput = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
+  const processing = useRef<AbortController | null>(null);
+  const mounted = useRef(true);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState("");
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [language, setLanguage] = useState("Marathi");
-  const recognition = useRef<Recognition | null>(null);
-  const [transcribing, setTranscribing] = useState(false);
-  const [translationBusy, setTranslationBusy] = useState(false);
-  function transcribe() {
-    if (transcribing) {
-      recognition.current?.stop();
-      return;
-    }
-    const browser = window as BrowserLanguageTools;
-    const Speech = browser.SpeechRecognition || browser.webkitSpeechRecognition;
-    if (!Speech) {
-      setError(
-        "Live transcription is unavailable in this browser. Record audio and enter or use the sample transcript.",
-      );
-      return;
-    }
-    try {
-      const instance = new Speech();
-      recognition.current = instance;
-      instance.lang =
-        language === "Marathi"
-          ? "mr-IN"
-          : language === "Hindi"
-            ? "hi-IN"
-            : "en-IN";
-      instance.continuous = false;
-      instance.interimResults = false;
-      instance.onresult = (event) => {
-        const result = Array.from(event.results)
-          .map((r) => r[0]?.transcript ?? "")
-          .join(" ");
-        onTranscript({ text: result, source: "browser" });
-      };
-      instance.onerror = () => {
-        setError(
-          "Live transcription could not start. Please enter the transcript manually.",
-        );
-        setTranscribing(false);
-      };
-      instance.onend = () => setTranscribing(false);
-      setError("");
-      instance.start();
-      setTranscribing(true);
-    } catch {
-      setError(
-        "Live transcription is unavailable. Manual entry remains available.",
-      );
-    }
-  }
-  async function translate() {
-    if (!transcript?.text) return;
-    if (language === "English") {
-      onTranscript({
-        ...transcript,
-        translation: { text: transcript.text, source: "manual" },
-      });
-      return;
-    }
-    const browser = window as BrowserLanguageTools;
-    if (!browser.Translator) {
-      setError(
-        "This browser does not provide translation for this language. Enter the English translation or load the labeled sample.",
-      );
-      return;
-    }
+  const [language, setLanguage] = useState<VoiceLanguage>("Marathi");
+  const [busy, setBusy] = useState<"transcribe" | "translate" | null>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      processing.current?.abort();
+      if (recorder.current?.state === "recording") recorder.current.stop();
+    };
+  }, []);
+
+  async function generate(
+    input:
+      | { action: "transcribe"; audio: string }
+      | { action: "translate"; text: string },
+  ) {
+    if (processing.current) return;
+    const controller = new AbortController();
+    processing.current = controller;
     setError("");
-    setTranslationBusy(true);
+    setBusy(input.action);
     try {
-      const translator = await browser.Translator.create({
-        sourceLanguage: language === "Marathi" ? "mr" : "hi",
-        targetLanguage: "en",
-      });
-      try {
-        onTranscript({
-          ...transcript,
-          translation: {
-            text: await translator.translate(transcript.text),
-            source: "browser",
-          },
-        });
-      } finally {
-        translator.destroy();
-      }
-    } catch {
-      setError(
-        "Translation is unavailable for this language. Please enter it manually.",
+      const result = await processVoiceNote(
+        { ...input, language },
+        controller.signal,
       );
+      if (mounted.current) {
+        onTranscript({
+          text: input.action === "transcribe" ? result.transcript : input.text,
+          source:
+            input.action === "transcribe"
+              ? "gemini"
+              : (transcript?.source ?? "manual"),
+          translation: { text: result.translation, source: "gemini" },
+        });
+      }
+    } catch (cause) {
+      if (mounted.current && !controller.signal.aborted)
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Voice processing failed. Manual entry remains available.",
+        );
     } finally {
-      setTranslationBusy(false);
+      processing.current = null;
+      if (mounted.current) setBusy(null);
     }
   }
+
+  function acceptAudio(blob: Blob) {
+    if (blob.size === 0 || blob.size > 220_000) {
+      setError(
+        "Use a short voice note (up to 220 KB). The recorded audio stays attached if processing fails.",
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!mounted.current) return;
+      const data = String(reader.result);
+      if (data.length > MAX_AUDIO_DATA_URL) {
+        setError("Record a shorter voice note.");
+        return;
+      }
+      onAudio?.(data);
+      onTranscript(undefined);
+      void generate({ action: "transcribe", audio: data });
+    };
+    reader.onerror = () => {
+      if (mounted.current) setError("Unable to read this audio file.");
+    };
+    reader.readAsDataURL(blob);
+  }
+
   async function record() {
     if (recording) {
       recorder.current?.stop();
       return;
     }
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const media = new MediaRecorder(stream);
+      setError("");
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const mimeType = [
+        "audio/webm;codecs=opus",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ].find((type) => MediaRecorder.isTypeSupported(type));
+      const media = new MediaRecorder(stream, {
+        audioBitsPerSecond: 32_000,
+        ...(mimeType ? { mimeType } : {}),
+      });
       recorder.current = media;
       const chunks: Blob[] = [];
       media.ondataavailable = (event) => chunks.push(event.data);
       media.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
+        stream?.getTracks().forEach((track) => track.stop());
+        if (!mounted.current) return;
         setRecording(false);
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (String(reader.result).length < 300000)
-            onAudio?.(String(reader.result));
-          else setError("Record a shorter voice note (under 20 seconds).");
-        };
-        reader.readAsDataURL(new Blob(chunks, { type: media.mimeType }));
+        acceptAudio(new Blob(chunks, { type: media.mimeType }));
       };
       media.start();
       setRecording(true);
@@ -540,6 +514,7 @@ export function Attachments({
         if (media.state === "recording") media.stop();
       }, 16000);
     } catch {
+      stream?.getTracks().forEach((track) => track.stop());
       setError("Microphone unavailable. Enter or load a sample transcript.");
     }
   }
@@ -588,21 +563,48 @@ export function Attachments({
             <select
               aria-label="Speech language"
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              disabled={!!busy || recording}
+              onChange={(e) => setLanguage(e.target.value as VoiceLanguage)}
             >
               <option>Marathi</option>
               <option>Hindi</option>
               <option>English</option>
             </select>
-            <Button variant="secondary" onClick={record}>
+            <Button variant="secondary" onClick={record} disabled={!!busy}>
               {recording ? <Square size={14} /> : <Mic size={14} />}
-              {recording ? "Stop" : "Record voice"}
-            </Button>
-            <Button variant="secondary" onClick={transcribe}>
-              {transcribing ? "Stop listening" : "Transcribe live"}
+              {recording ? "Stop & transcribe" : "Record & transcribe"}
             </Button>
             <Button
+              variant="secondary"
+              disabled={!!busy || recording}
+              onClick={() => audioInput.current?.click()}
+            >
+              Upload audio
+            </Button>
+            <input
+              ref={audioInput}
+              aria-label="Upload voice note"
+              type="file"
+              hidden
+              accept="audio/*"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) acceptAudio(file);
+                e.target.value = "";
+              }}
+            />
+            {audio && (
+              <Button
+                variant="ghost"
+                disabled={!!busy || recording}
+                onClick={() => void generate({ action: "transcribe", audio })}
+              >
+                Transcribe again
+              </Button>
+            )}
+            <Button
               variant="ghost"
+              disabled={!!busy || recording}
               onClick={() =>
                 onTranscript({
                   text: sample,
@@ -617,11 +619,23 @@ export function Attachments({
               Load sample
             </Button>
           </div>
+          <small>
+            Gemini processes short demo audio in the cloud and keeps the
+            transcript editable. No local AI model download.
+          </small>
+          {busy && (
+            <p role="status" className="muted-text">
+              {busy === "transcribe"
+                ? "Gemini is transcribing and translating your note…"
+                : "Gemini is translating your note…"}
+            </p>
+          )}
           {audio && <audio controls src={audio} />}
           <label className="field-label">Editable transcript</label>
           <textarea
             placeholder="Enter the spoken message"
             value={transcript?.text ?? ""}
+            disabled={!!busy}
             onChange={(e) =>
               onTranscript({
                 text: e.target.value,
@@ -634,15 +648,19 @@ export function Attachments({
             <label className="field-label">English translation</label>
             <Button
               variant="ghost"
-              disabled={!transcript?.text || translationBusy}
-              onClick={translate}
+              disabled={!transcript?.text || !!busy}
+              onClick={() =>
+                transcript?.text &&
+                void generate({ action: "translate", text: transcript.text })
+              }
             >
-              {translationBusy ? "Translating…" : "Translate"}
+              {busy === "translate" ? "Translating…" : "Translate with Gemini"}
             </Button>
           </div>
           <textarea
             placeholder="Enter translation"
             value={transcript?.translation?.text ?? ""}
+            disabled={!!busy}
             onChange={(e) =>
               onTranscript({
                 text: transcript?.text ?? "",
@@ -656,6 +674,11 @@ export function Attachments({
           )}
           {transcript?.source === "browser" && (
             <small>Browser-generated transcript · verify before sending</small>
+          )}
+          {transcript?.source === "gemini" && (
+            <small>
+              Gemini-generated transcript · verify part numbers before sending
+            </small>
           )}
         </div>
       )}

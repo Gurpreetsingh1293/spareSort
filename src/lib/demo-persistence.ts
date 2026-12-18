@@ -15,7 +15,7 @@ const supabase =
 
 const tokenKey = "sparesort-cloud-session";
 
-function getToken() {
+export function getDemoSessionToken() {
   const existing = window.localStorage.getItem(tokenKey);
   if (existing) return existing;
   const token = window.crypto.randomUUID();
@@ -31,7 +31,7 @@ export async function readDemo<T>(): Promise<{
 } | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.rpc("sparesort_demo_read", {
-    token: getToken(),
+    token: getDemoSessionToken(),
   });
   if (error) throw new Error(error.message);
   return data as { state: T; revision: number } | null;
@@ -40,7 +40,7 @@ export async function readDemo<T>(): Promise<{
 export async function saveDemo<T>(state: T, revision: number): Promise<number> {
   if (!supabase) return revision;
   const { data, error } = await supabase.rpc("sparesort_demo_save", {
-    token: getToken(),
+    token: getDemoSessionToken(),
     expected_revision: revision,
     payload: state,
   });
